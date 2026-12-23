@@ -5,6 +5,9 @@ on:
   workflow_dispatch: {}
 permissions:
   contents: write
+defaults:
+  run:
+    working-directory: acers-repo
 jobs:
   refresh:
     runs-on: ubuntu-latest
@@ -19,7 +22,7 @@ jobs:
           python - <<'PY' > changed.txt
           import json, subprocess
           def meta(s): d = json.loads(s); d.pop('builtAt', None); return d
-          try: old = meta(subprocess.check_output(['git','show','HEAD:meta.json']))
+          try: old = meta(subprocess.check_output(['git','show','HEAD:./meta.json']))
           except Exception: old = None
           new = meta(open('meta.json').read())
           same_players = subprocess.call(['git','diff','--quiet','players.json']) == 0
