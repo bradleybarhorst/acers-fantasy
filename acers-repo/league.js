@@ -111,6 +111,8 @@
 
     // ------------------------------------------------ traditional: snake draft with a pick clock
     var drawnOpen = -Infinity;
+    // Acers Draft: the host opens the market when everyone is in. Until then managers can only plan on their private board.
+    var acersGate = game === 'acers' && !adv.length ? (L.draftAt != null ? L.draftAt : Infinity) : null;
     if (game === 'traditional') {
       var dr = runDraft(S);
       S.draft = dr;
@@ -119,7 +121,7 @@
     }
 
     for (w = start; w < W; w++) {
-      var pStart = w === start ? -Infinity : lockOf(w - 1), pLock = lockOf(w), pOpen = w === start ? drawnOpen : openOf(w);
+      var pStart = w === start ? -Infinity : lockOf(w - 1), pLock = lockOf(w), pOpen = w === start ? (acersGate != null ? acersGate : drawnOpen) : openOf(w);
       var mine = [];
       while (ptr < items.length && items[ptr].ts < pLock) { if (items[ptr].ts >= pStart) mine.push(items[ptr]); ptr++; }
       var isClosed = closed(w), canScore = isClosed && scorable(w);
@@ -128,7 +130,7 @@
       prevKey = key;
 
       mine.forEach(function (m) {
-        var reason = m.ts < pOpen ? (game === 'traditional' && w === start ? 'Draft in progress' : 'Market closed') : applyAct(S, w, m);
+        var reason = m.ts < pOpen ? (game === 'traditional' && w === start ? 'Draft in progress' : (acersGate != null && w === start ? 'The host has not opened the market yet' : 'Market closed')) : applyAct(S, w, m);
         if (reason) S.fails.push({ idx: m.idx, uid: m.uid, w: w, ts: m.ts, t: m.a.t, id: m.a.id, reason: reason });
       });
       if (!isClosed) { phase = 'open'; break; }
@@ -148,7 +150,7 @@
       if (w === W - 1) phase = 'done';
     }
     if (w >= W) { phase = 'done'; w = W - 1; }
-    return finish(S, w, phase);
+    var resF = finish(S, w, phase); resF.lobby = acersGate === Infinity && phase === 'open'; return resF;
 
     // ---- rules
     function refit(tm, wk) {
@@ -261,11 +263,11 @@
 
     // ---- snake draft
     function runDraft(S) {
-      var T = ((L.pickSecs | 0) || 60) * 1000, total = N * R;
+      var T = ((L.pickSecs | 0) || 60) * 1000, DR = SL.length, total = N * DR;   // the draft fills the starting lineup only; the bench is filled afterwards from free agents
       var rng = mkRng((L.seed | 0) ^ 0x5eed), order = [], perm = [];
       for (var q = 0; q < N; q++) perm.push(q);
       for (var q2 = N - 1; q2 > 0; q2--) { var r2 = Math.floor(rng() * (q2 + 1)); var tmp = perm[q2]; perm[q2] = perm[r2]; perm[r2] = tmp; }
-      for (var rd = 0; rd < R; rd++) (rd % 2 ? perm.slice().reverse() : perm).forEach(function (x) { order.push(x); });
+      for (var rd = 0; rd < DR; rd++) (rd % 2 ? perm.slice().reverse() : perm).forEach(function (x) { order.push(x); });
       var dr = { order: order, picks: [], done: false, started: false, onClock: null, clockStart: null, clockEnd: null, total: total, secs: T / 1000, endTs: Infinity, startTs: null };
       var closedNow = live && now >= meta.lock[start];
       var startT = L.draftAt != null ? L.draftAt : (closedNow ? meta.lock[start] : null);
@@ -291,9 +293,14 @@
           dr.onClock = idx; dr.clockStart = t; dr.clockEnd = pickAt; break;
         }
         if (!found && !isHuman && pickAt > now && !closedNow) { dr.onClock = idx; dr.clockStart = t; dr.clockEnd = t; break; }
+        if (id == null && isHuman) {                  // a human who ran out the clock forfeits the pick; play moves on
+          dr.picks.push({ k: k, idx: idx, id: null, ts: pickAt, forfeit: true });
+          t = pickAt; continue;
+        }
         if (id == null) id = autoPick(S, tm, k, pool, rng);
         if (id == null) break;
         tm.roster.push(id); S.owner[id] = idx; used[id] = 1;
+        if (isHuman) refit(tm, start);        // show the pick in the lineup right away
         dr.picks.push({ k: k, idx: idx, id: id, ts: pickAt, auto: !found });
         t = pickAt;
       }
@@ -310,7 +317,7 @@
       var have = {}, need = {}, flex = 0;
       tm.roster.forEach(function (id) { var p = P[id].p; have[p] = (have[p] || 0) + 1; });
       SL.forEach(function (s) { if (s === 'FLEX') flex++; else need[s] = (need[s] || 0) + 1; });
-      var rem = R - tm.roster.length, mustSpecial = 0;
+      var rem = SL.length - tm.roster.length, mustSpecial = 0;
       ['K', 'DEF'].forEach(function (p) { mustSpecial += Math.max(0, (need[p] || 0) - (have[p] || 0)); });
       var forceSpecial = rem <= mustSpecial;
       var cands = [];
