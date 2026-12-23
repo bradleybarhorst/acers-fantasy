@@ -10,6 +10,9 @@
   function rid(n) { var s = '', c = 'abcdefghjkmnpqrstuvwxyz23456789'; for (var i = 0; i < n; i++) s += c[Math.floor(Math.random() * c.length)]; return s; }
 
   // ------------------------------------------------------------------ local
+  // Private draft board (a manager's own ranked wish list). Never written to the shared team document, so nobody else can read it.
+  function lsGet(uid, lid) { try { var v = JSON.parse(root.localStorage.getItem('acers.board.' + uid + '.' + lid) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+  function lsPut(uid, lid, ids) { try { root.localStorage.setItem('acers.board.' + uid + '.' + lid, JSON.stringify(ids)); } catch (e) {} }
   function LocalStore(uid) {
     var KEY = 'r2r.local.db.v2', self = this, listeners = [];
     this.kind = 'local'; this.uid = uid;
@@ -41,6 +44,8 @@
       listeners.push(f); setTimeout(f, 0);
       return function () { listeners = listeners.filter(function (x) { return x !== f; }); };
     };
+    this.getBoard = function (lid) { return Promise.resolve(lsGet(uid, lid)); };
+    this.putBoard = function (lid, ids) { lsPut(uid, lid, ids); return Promise.resolve(); };
     this.putTeam = function (lid, team) {
       var db = load(); (db.teams[lid] = db.teams[lid] || {})[team.uid] = team; save(db); emit(); return Promise.resolve();
     };
@@ -98,6 +103,8 @@
       var u2 = db.collection('leagues/' + lid + '/teams').onSnapshot(function (q) { teams = q.docs.map(function (d) { return d.data(); }); fire(); }, function () { });
       return function () { dead = true; u1(); u2(); };
     };
+    this.getBoard = function (lid) { return Promise.resolve(lsGet(uid, lid)); };
+    this.putBoard = function (lid, ids) { lsPut(uid, lid, ids); return Promise.resolve(); };
     this.putTeam = function (lid, team) {
       return queue('t:' + lid, function () { return db.doc('leagues/' + lid + '/teams/' + team.uid).set(team); });
     };
@@ -110,6 +117,14 @@
   function SupabaseStore(sb, uid, user) {
     this.kind = 'remote'; this.uid = uid; this.user = user || null; var self = this;
     function res(r) { if (r.error) throw r.error; return r.data; }
+    this.skew = 0;     // server time minus this device's clock (ms); keeps move timestamps honest even if a phone clock is off
+    this.syncClock = function () {
+      var t0 = Date.now();
+      return sb.rpc('server_now').then(function (r) {
+        var t1 = Date.now();
+        if (!r.error && r.data != null) self.skew = Number(r.data) - (t0 + t1) / 2;
+      }).catch(function () {});
+    };
     this.account = {
       email: function () { return self.user && self.user.email || ''; },
       isGuest: function () { return !self.user || !!self.user.is_anonymous || !self.user.email; },
@@ -156,6 +171,18 @@
       var poll = setInterval(pull, 20000);                                  // safety net if realtime drops
       return function () { dead = true; clearInterval(poll); sb.removeChannel(ch); };
     };
+    this.getBoard = function (lid) {
+      return sb.from('draft_boards').select('ids').eq('league_id', lid).eq('uid', uid).maybeSingle().then(function (r) {
+        if (r.error) return lsGet(uid, lid);
+        var ids = r.data && Array.isArray(r.data.ids) ? r.data.ids : null;
+        if (ids) { lsPut(uid, lid, ids); return ids; }
+        return lsGet(uid, lid);
+      }).catch(function () { return lsGet(uid, lid); });
+    };
+    this.putBoard = function (lid, ids) {
+      lsPut(uid, lid, ids);                                   // always keep a copy on this device
+      return sb.from('draft_boards').upsert({ league_id: lid, uid: uid, ids: ids, updated_at: new Date().toISOString() }).then(function () {}).catch(function () {});
+    };
     this.putTeam = function (lid, team) {
       return sb.from('teams').upsert({ league_id: lid, uid: uid, doc: team }).then(function (r) { if (r.error) throw r.error; });
     };
@@ -181,7 +208,7 @@
         return sb.auth.signInAnonymously().then(function (x) { if (x.error) throw x.error; return x.data.user; });
       }), 8000).then(function (user) {
         if (!user) throw new Error('no session');
-        var s = new SupabaseStore(sb, user.id, user); s.sb = sb; return s;
+        var s = new SupabaseStore(sb, user.id, user); s.sb = sb; return s.syncClock().then(function () { return s; });
       }).catch(function (e) { var l = new LocalStore(localUid()); l.why = 'Could not reach the database: ' + ((e && e.message) || e); return l; });
     }
     if (root.SUPABASE_CONFIG && !root.supabase) { var l2 = new LocalStore(localUid()); l2.why = 'The database library did not load (blocked or offline).'; return Promise.resolve(l2); }
