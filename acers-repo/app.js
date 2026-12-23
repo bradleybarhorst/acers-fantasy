@@ -14,9 +14,9 @@
   var S = {
     screen: 'boot', cur: null, view: 'team', sel: null, modal: null, toastT: 0, tickN: 0,
     home: {
-      mine: null, open: null, err: '', busy: false, code: '', tab: 'create', acct: { mode: 'idle', email: '', pw: '', msg: '', busy: false },
+      mine: null, open: null, err: '', busy: false, code: '', tab: 'create',
       f: { team: '', name: '', vis: 'private', cash: false, fee: 10, purchases: false, size: 12, bots: true, game: 'acers', fmt: 'standard', clock: 'practice',
-        counts: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1, BN: 10 } }
+        counts: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1, BN: 2 } }
     },
     f: { pos: 'ALL', q: '', sort: 'ppg', afford: true, hideTaken: true, limit: 50 }
   };
@@ -46,7 +46,7 @@
   function slotsFromCounts(c) {
     var s = []; ['QB', 'RB', 'WR', 'TE', 'FLEX', 'K', 'DEF'].forEach(function (k) { for (var i = 0; i < (c[k] | 0); i++) s.push(k); }); return s;
   }
-  function formatOf(l) { var f = l.format || {}; return { slots: f.slots && f.slots.length ? f.slots : STD, bench: f.bench == null ? 10 : f.bench }; }
+  function formatOf(l) { var f = l.format || {}; return { slots: f.slots && f.slots.length ? f.slots : STD, bench: f.bench == null ? 2 : f.bench }; }
   function engineFor(l) {
     var f = formatOf(l), key = f.slots.join(',') + '|' + f.bench;
     return engCache[key] || (engCache[key] = GameEngine.create(P, meta, { slots: f.slots, bench: f.bench }));
@@ -156,11 +156,9 @@
     if (overLimit(S.home.f.clock)) return;
     var h = S.home, f = h.f, live = f.clock === 'live', start = live ? (f.game === 'survival' ? liveStartSurv() : liveStart()) : 0;
     if (live && start == null) { h.err = 'No live game can start right now: ' + liveWhy(); renderHome(); return; }
-    var slots = f.fmt === 'standard' ? STD.slice() : slotsFromCounts(f.counts), bench = f.fmt === 'standard' ? 10 : f.counts.BN;
+    var slots = f.fmt === 'standard' ? STD.slice() : slotsFromCounts(f.counts), bench = f.fmt === 'standard' ? 2 : f.counts.BN;
     if (!slots.length) { h.err = 'Custom format needs at least one starting spot.'; renderHome(); return; }
     if (slots.length + bench > 20) { h.err = 'Rosters are limited to 20 players.'; renderHome(); return; }
-    var need = (f.bots ? f.size : 2) * (slots.length + bench), pool = P.length * 0.85;
-    if (f.bots && need > pool) { h.err = 'Too many roster spots for the player pool (' + need + ' needed, about ' + Math.floor(pool) + ' available). Use fewer teams or a smaller bench.'; renderHome(); return; }
     if (slots.filter(function (s) { return s !== 'FLEX'; }).length + 0 > 0 || true) { /* any mix is allowed */ }
     if (CASH_ENABLED && f.cash && !(f.fee >= 1)) { h.err = 'Enter an entry fee of at least $1, or choose Free.'; renderHome(); return; }
     var doc = {
@@ -171,8 +169,8 @@
     };
     h.busy = true; h.err = ''; renderHome();
     store.createLeague(doc).then(function (lid) {
-      return store.putTeam(lid, newTeamDoc(teamName())).then(function () { return store.addMine(lid); }).then(function () { h.busy = false; h.f = { team: f.team, name: '', vis: 'private', cash: false, fee: 10, purchases: false, size: 12, bots: true, game: 'acers', fmt: 'standard', clock: 'practice', counts: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1, BN: 10 } }; openLeague(lid); });
-    }).catch(function (e) { h.busy = false; h.err = 'Could not create the game (' + ((e && e.code) || 'error') + '). ' + ((e && (e.message || '')) + ' ' + ((e && e.details) || '') + ' ' + ((e && e.hint) || '')).trim(); renderHome(); });
+      return store.putTeam(lid, newTeamDoc(teamName())).then(function () { return store.addMine(lid); }).then(function () { h.busy = false; h.f = { team: f.team, name: '', vis: 'private', cash: false, fee: 10, purchases: false, size: 12, bots: true, game: 'acers', fmt: 'standard', clock: 'practice', counts: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1, BN: 2 } }; openLeague(lid); });
+    }).catch(function (e) { h.busy = false; h.err = 'Could not create the game (' + ((e && e.code) || 'error') + ').'; renderHome(); });
   }
   function doJoin(lid) {
     var h = S.home; h.busy = true; renderHome();
@@ -336,7 +334,7 @@
       }).join('') + '</div>' +
       (f.game === 'survival' ? '<p class="hint">Survivor is an NFL pick\'em, so there are no rosters. Each week you pick one team to win.</p>' : '<div class="lab">Roster format</div>' + seg('fmt', [['standard', 'Standard'], ['custom', 'Custom']], f.fmt));
     if (f.game === 'survival') { /* no roster */ }
-    else if (f.fmt === 'standard') out += '<p class="hint">QB / RB / RB / WR / WR / TE / FLEX / K / DEF, plus 10 bench spots.</p>';
+    else if (f.fmt === 'standard') out += '<p class="hint">QB / RB / RB / WR / WR / TE / FLEX / K / DEF, plus 2 bench spots.</p>';
     else {
       var lab = { QB: 'QB', RB: 'RB', WR: 'WR', TE: 'TE', FLEX: 'FLEX (RB/WR/TE)', K: 'K', DEF: 'DEF', BN: 'Bench' };
       out += '<div class="counts">' + Object.keys(f.counts).map(function (k) {
@@ -367,7 +365,7 @@
     if (S.screen === 'home' && $('f-team')) syncForm();
     var h = S.home;
     setChips(dataChip());
-    var banner = store.kind === 'local' ? '<div class="card" style="border-color:var(--gold)"><b>Offline mode.</b> <small>The shared database is not available in this view, so games you create stay on this device. Open the page signed in to play with others.' + (store.why ? ' <b>Reason: ' + esc(store.why) + '</b>' : '') + '</small></div>' : '';
+    var banner = store.kind === 'local' ? '<div class="card" style="border-color:var(--gold)"><b>Offline mode.</b> <small>The shared database is not available in this view, so games you create stay on this device. Open the page signed in to play with others.</small></div>' : '';
     var mine = h.mine == null ? '<p class="hint">Loading your games&hellip;</p>' : !h.mine.length ? '<p class="hint">You are not in a game yet. Create one or join with a code.</p>' :
       h.mine.map(function (s) {
         var l = s.league, st = leagueStatus(l, s.teams);
@@ -377,43 +375,9 @@
       '<section class="hero" style="padding-bottom:0"><h1>Acers-<i>Fantasy Football</i></h1>' +
       '<p>Build a team, beat your league, and climb from scrubs to stars. Every player belongs to one team per game, so be quick on the stars.</p>' +
       '<div class="startform"><button class="btn ' + (h.tab === 'create' ? 'go ' : '') + 'big" data-act="tab" data-t="create">Create game</button><button class="btn ' + (h.tab === 'join' ? 'go ' : '') + 'big" data-act="tab" data-t="join">Join game</button></div></section>' +
-      banner + '<div class="homegrid"><div>' + (h.tab === 'create' ? wizardHTML() : joinHTML()) + '</div><div><div class="card"><h2>Your games</h2>' + mine + '</div>' + acctHTML() + '</div></div>' +
+      banner + '<div class="homegrid"><div>' + (h.tab === 'create' ? wizardHTML() : joinHTML()) + '</div><div><div class="card"><h2>Your games</h2>' + mine + '</div></div></div>' +
       '<p class="fine">Live data comes from the free nflverse database (' + meta.season + ' season, refreshed ' + new Date(meta.builtAt).toLocaleDateString() + '). Prices start from last season\'s stats and move with this season\'s games.</p>';
     renderModal();
-  }
-
-
-  // ---------------------------------------------------------------- account (hosted version only)
-  function acctHTML() {
-    if (!store.account) return '';
-    var A = S.home.acct, ac = store.account, h = '<div class="card" id="acct"><h2>Account</h2>';
-    function field(id, type, label, val, auto) { return '<label class="lab">' + label + '<input id="' + id + '" type="' + type + '" value="' + esc(val) + '" autocomplete="' + auto + '"></label>'; }
-    if (A.mode === 'newpw') {
-      h += '<p class="hint" style="margin-top:0">Choose a new password.</p>' + field('acct-pw', 'password', 'New password (6+ characters)', A.pw, 'new-password') +
-        '<button class="btn go" data-act="acct-setpw"' + (A.busy ? ' disabled' : '') + '>Set password</button>';
-    } else if (!ac.isGuest()) {
-      h += '<p class="hint" style="margin-top:0">Signed in as <b style="color:#fff">' + esc(ac.email()) + '</b>. Your games follow you to any device.</p><button class="btn" data-act="acct-out">Sign out</button>';
-    } else if (A.mode === 'signin') {
-      h += '<p class="hint" style="margin-top:0">Sign in to an existing account. Games from this guest session stay with the guest.</p>' + field('acct-email', 'email', 'Email', A.email, 'email') + field('acct-pw', 'password', 'Password', A.pw, 'current-password') +
-        '<div class="row-actions"><button class="btn go" data-act="acct-in"' + (A.busy ? ' disabled' : '') + '>Sign in</button><button class="btn" data-act="acct-forgot">Forgot password</button><button class="btn" data-act="acct-mode" data-m="idle">Back</button></div>';
-    } else {
-      h += '<p class="hint" style="margin-top:0">You are playing as a guest, so your games live only in this browser. Add an email and password to keep them on any device.</p>' + field('acct-email', 'email', 'Email', A.email, 'email') + field('acct-pw', 'password', 'Password (6+ characters)', A.pw, 'new-password') +
-        '<div class="row-actions"><button class="btn go" data-act="acct-save"' + (A.busy ? ' disabled' : '') + '>Save account</button><button class="btn" data-act="acct-mode" data-m="signin">I already have an account</button></div>';
-    }
-    return h + (A.msg ? '<p class="hint" style="color:var(--gold)">' + esc(A.msg) + '</p>' : '') + '</div>';
-  }
-  function acctDo(kind) {
-    var A = S.home.acct, ac = store.account;
-    var email = (A.email || '').trim(), pw = A.pw || '';
-    function fail(e) { A.busy = false; A.msg = (e && e.message) || 'Something went wrong.'; renderHome(); }
-    function need(p) { if ((p.email && !/^\S+@\S+\.\S+$/.test(email)) || (p.pw && pw.length < 6)) { A.msg = p.email && !/^\S+@\S+\.\S+$/.test(email) ? 'Enter a valid email.' : 'Password must be at least 6 characters.'; renderHome(); return false; } return true; }
-    if (kind === 'save') { if (!need({ email: 1, pw: 1 })) return; A.busy = true; A.msg = ''; renderHome();
-      ac.save(email, pw).then(function () { A.busy = false; A.pw = ''; A.msg = ac.isGuest() ? 'Check your email and click the confirmation link to finish saving your account.' : 'Account saved.'; renderHome(); }).catch(fail); }
-    else if (kind === 'in') { if (!need({ email: 1, pw: 1 })) return; A.busy = true; A.msg = ''; renderHome();
-      ac.signIn(email, pw).then(function () { location.reload(); }).catch(fail); }
-    else if (kind === 'forgot') { if (!need({ email: 1 })) return; A.msg = ''; ac.reset(email).then(function () { A.msg = 'If that email has an account, a reset link is on its way.'; renderHome(); }).catch(fail); }
-    else if (kind === 'setpw') { if (!need({ pw: 1 })) return; A.busy = true; ac.setPassword(pw).then(function () { A.busy = false; A.mode = 'idle'; A.pw = ''; A.msg = 'Password updated.'; history.replaceState(null, '', location.pathname); renderHome(); }).catch(fail); }
-    else if (kind === 'out') { ac.signOut().then(function () { location.reload(); }); }
   }
 
   function dockHTML(c) {
@@ -803,8 +767,6 @@
         var k = el.dataset.k, v = el.dataset.v;
         h.f[k] = (v === 'true' ? true : v === 'false' ? false : v); h.err = ''; renderHome(); return;
       }
-      if (a === 'acct-mode') { S.home.acct.mode = el.dataset.m; S.home.acct.msg = ''; renderHome(); return; }
-      if (/^acct-(save|in|forgot|setpw|out)$/.test(a)) { acctDo(a.slice(5)); return; }
       if (a === 'tab') { h.tab = el.dataset.t; h.err = ''; renderHome(); return; }
       if (a === 'create') { createLeague(); return; }
       if (a === 'joincode') { joinByCode(); return; }
@@ -862,7 +824,6 @@
   });
   document.addEventListener('input', function (e) {
     var t = e.target;
-    if (t.id === 'acct-email') S.home.acct.email = t.value; else if (t.id === 'acct-pw') S.home.acct.pw = t.value;
     if (t.id === 'mq') { S.f.q = t.value; S.f.limit = 50; renderMarketList(); }
   });
   document.addEventListener('change', function (e) {
@@ -894,7 +855,6 @@
       var m = /#join-([A-Za-z0-9]+)/.exec(location.hash);
       if (m) { S.home.code = m[1].toUpperCase(); S.home.tab = 'join'; }
       S.home.f.clock = liveStart() != null ? 'live' : 'practice';
-      if (window.__recovery && store.account) S.home.acct.mode = 'newpw';
       S.screen = 'home'; loadHome(); render();
     }).catch(function (e) {
       $('app').innerHTML = '<p style="padding:40px 0;color:var(--red)">Could not load the game data. Please reload the page.</p>';
@@ -903,5 +863,3 @@
   }
   boot();
 })();
-
-window.addEventListener('error', function (e) { var m = document.getElementById('app'); if (m && /Loading players/.test(m.textContent)) m.innerHTML = '<p style="padding:40px 0;color:#ff6b6b">Startup error: ' + String(e.message).replace(/</g, '&lt;') + ' (' + String(e.filename || '').split('/').pop() + ':' + e.lineno + ')</p>'; });
